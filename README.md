@@ -1,7 +1,9 @@
 # Exa Agent POC
 
 A tiny AI agent that answers questions about hotels and tour operators by
-searching the web with **Exa** and reasoning with **Google Gemini**.
+searching the web with **Exa** and reasoning with **Google Gemini**. Replies
+are shaped for a **voice frontend** — short, spoken-style, 30–150 words, no
+markdown or URLs read aloud.
 
 If you're new to AI agents, read the **What is this?** section first — it
 explains every moving piece before we touch code.
@@ -130,12 +132,12 @@ python main.py "What amenities does hoteldruk.com list?"
 python main.py -v "Room price at hoteldruk.com right now?"
 ```
 
-Sample verbose output:
+Sample verbose output (voice-shaped, ~40 words):
 
 ```
 [tool] exa_get_contents({"url": "https://www.hoteldruk.com", "live": true})
-Standard rooms at Hotel Druk in Thimphu currently list around Nu. 4,500/night
-based on their booking page. Source: https://www.hoteldruk.com
+Standard rooms at Hotel Druk in Thimphu are listing around forty-five hundred
+ngultrum per night today, according to the hotel's own booking page.
 ```
 
 **Interactive REPL** — chat continuously:
@@ -194,8 +196,8 @@ Everything you'd tweak is at the top of `agent.py`:
 |---|---|---|
 | `DEFAULT_MODEL` | `gemini-2.5-flash` | Fast + cheap. Use `gemini-2.5-pro` for harder reasoning. |
 | `MAX_TURNS` | `8` | Max tool-call rounds before the agent gives up. |
-| `MAX_OUTPUT_TOKENS` | `2048` | Cap on Gemini's response length per turn. |
-| `SYSTEM_PROMPT` | (see file) | Instructs the model to prefer `exa_get_contents` over `exa_search` when a URL is already known, and to cite sources. |
+| `MAX_OUTPUT_TOKENS` | `300` | Hard cap ≈ 200 spoken words. Raise if you drop the voice constraint. |
+| `SYSTEM_PROMPT` | (see file) | Voice-optimized: no markdown, no URL read-aloud, 30–150 word replies, direct answer first. |
 
 Exa-side knobs live in `exa_tools.py`:
 
