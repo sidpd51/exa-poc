@@ -109,15 +109,16 @@ def run_agent(
 
         response_parts: list[types.Part] = []
         for call in function_calls:
+            name = call.name or ""
             args = dict(call.args) if call.args else {}
             if verbose:
-                print(f"[tool] {call.name}({json.dumps(args)[:200]})")
-            result = _run_tool(call.name, args)
+                print(f"[tool] {name}({json.dumps(args)[:200]})")
+            result = _run_tool(name, args)
             # Wrap in {"result": ...} so the top-level shape stays uniform
             # regardless of whether the tool returned a dict, list, or scalar.
             response_parts.append(
                 types.Part.from_function_response(
-                    name=call.name,
+                    name=name,
                     response={"result": result},
                 )
             )
