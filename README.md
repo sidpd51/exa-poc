@@ -20,7 +20,7 @@ answer the user. That's it. No magic.
 This POC has:
 
 - **1 LLM** — Google Gemini (`gemini-2.5-flash`), the "brain."
-- **2 tools** — thin HTTP wrappers around the Exa API:
+- **2 tools** — thin wrappers around the Exa Python SDK:
   - `exa_search` — semantic web search when we *don't* know the URL.
   - `exa_get_contents` — fetch a specific URL when we *do* know it.
 - **1 loop** — a Python `for` loop that keeps calling Gemini until it stops
@@ -69,7 +69,7 @@ enough info to answer.
 
 ```
 exa-poc/
-├── exa_tools.py       # The two Exa HTTP wrappers + their Gemini schemas
+├── exa_tools.py       # Two Exa SDK wrappers + Gemini schemas
 ├── agent.py           # The Gemini-in-a-loop that drives tool calls
 ├── main.py            # CLI: one-shot query OR interactive REPL
 ├── requirements.txt   # Python dependencies
@@ -201,8 +201,8 @@ Everything you'd tweak is at the top of `agent.py`:
 
 Exa-side knobs live in `exa_tools.py`:
 
-- `text.maxCharacters` — how much page text Exa returns (bigger = more context, more cost).
-- `maxAgeHours` — cache tolerance. `0` forces a fresh crawl; `24` allows a day-old cached copy.
+- `text.max_characters` — how much page text Exa returns (bigger = more context, more cost).
+- `max_age_hours` — cache tolerance. `0` forces a fresh crawl; `24` allows a day-old cached copy.
 
 ---
 
@@ -236,8 +236,8 @@ Ideas to extend this POC once you're comfortable:
   Exa if you've seen it in the last N minutes. Redis is a natural fit.
 - **Persist conversations** — right now every run starts fresh. Store
   `contents` in Postgres keyed by session id for multi-turn chats.
-- **Add more tools** — a currency converter, a booking API, a distance
-  calculator. Each is just another entry in `FUNCTION_DECLARATIONS` +
+- **Add more tools** — a currency converter, a distance calculator, a
+  booking API. Each is just another entry in `FUNCTION_DECLARATIONS` +
   `TOOL_IMPL` in `exa_tools.py`.
 - **Wrap it in FastAPI** — turn `run_agent()` into an HTTP endpoint and
   you've got a chat backend.

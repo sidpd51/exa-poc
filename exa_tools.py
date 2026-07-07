@@ -1,24 +1,39 @@
-"""Exa HTTP tools + Gemini function-declaration schemas."""
+"""Exa research tools (exa-py SDK) + Gemini function-declaration schemas."""
 
 from __future__ import annotations
 
 import os
 from typing import Any
 
-import requests
-
-EXA_BASE = "https://api.exa.ai"
+from exa_py import Exa
 
 
 class ExaError(RuntimeError):
     pass
 
 
-def _api_key() -> str:
+def _client() -> Exa:
     key = os.environ.get("EXA_API_KEY")
     if not key:
         raise ExaError("EXA_API_KEY is not set")
-    return key
+    return Exa(api_key=key)
+
+
+def _result_to_dict(r: Any) -> dict[str, Any]:
+    """Trim an Exa Result to the fields useful for downstream LLM reasoning.
+
+    The SDK's Result dataclass has ~15 fields; sending the whole thing to
+    Gemini as JSON is wasteful and noisy for a voice-mode reply.
+    """
+    text = getattr(r, "text", None) or ""
+    return {
+        "url": getattr(r, "url", None),
+        "title": getattr(r, "title", None),
+        "text": text[:4000],
+        "highlights": getattr(r, "highlights", None),
+        "author": getattr(r, "author", None),
+        "published_date": getattr(r, "published_date", None),
+    }
 
 
 def exa_search(
@@ -26,22 +41,16 @@ def exa_search(
     num_results: int = 5,
     category: str | None = None,
 ) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "query": query,
-        "numResults": num_results,
+    exa = _client()
+    kwargs: dict[str, Any] = {
+        "num_results": num_results,
         "contents": {"text": True, "highlights": True},
     }
     if category:
-        payload["category"] = category
+        kwargs["category"] = category
 
-    resp = requests.post(
-        f"{EXA_BASE}/search",
-        headers={"x-api-key": _api_key(), "Content-Type": "application/json"},
-        json=payload,
-        timeout=15,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    response = exa.search(query, **kwargs)
+    return {"results": [_result_to_dict(r) for r in response.results]}
 
 
 def exa_get_contents(
@@ -50,32 +59,22 @@ def exa_get_contents(
     subpages: int = 0,
     subpage_target: list[str] | None = None,
 ) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "urls": [url],
-        "text": {"maxCharacters": 4000},
-        "maxAgeHours": 0 if live else 24,
+    exa = _client()
+    kwargs: dict[str, Any] = {
+        "text": {"max_characters": 4000},
         "livecrawl": "always" if live else "preferred",
-        "livecrawlTimeout": 12000,
+        "livecrawl_timeout": 12000,
+        "max_age_hours": 0 if live else 24,
     }
     if subpages:
-        payload["subpages"] = subpages
+        kwargs["subpages"] = subpages
     if subpage_target:
-        payload["subpageTarget"] = subpage_target
+        kwargs["subpage_target"] = subpage_target
 
-    resp = requests.post(
-        f"{EXA_BASE}/contents",
-        headers={"x-api-key": _api_key(), "Content-Type": "application/json"},
-        json=payload,
-        timeout=20,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    response = exa.get_contents([url], **kwargs)
+    return {"results": [_result_to_dict(r) for r in response.results]}
 
 
-# Gemini function declarations. Note:
-#   - Field name is "parameters" (not "input_schema" like Anthropic).
-#   - Types are uppercase per Gemini's Schema enum.
-#   - "default" is intentionally omitted; the Python impl supplies defaults.
 FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "exa_search",
