@@ -18,6 +18,8 @@ def _print_response(response: dict[str, Any]) -> None:
         print(f"\n[{len(images)} image(s) available for the voice frontend to render]")
         for url in images:
             print(f"  - {url}")
+    else:
+        print("\n[no images — agent did not fetch a page via exa_get_contents]")
 
 
 def main() -> int:

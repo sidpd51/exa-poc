@@ -19,6 +19,9 @@ IMAGE_LINKS_PER_RESULT = 5
 _CHROME_PATH_TOKENS = ("/themes/", "/plugins/", "/wp-includes/")
 # Filename tokens that indicate branding/UI, not content.
 _CHROME_FILENAME_TOKENS = ("logo", "favicon", "sprite", "avatar")
+# Extensions we accept as actual images. Exa's image_links occasionally leaks
+# page URLs (e.g. links wrapping <img> tags), so we gate on file extension.
+_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".svg")
 
 
 def _is_chrome_url(url: str) -> bool:
@@ -29,6 +32,13 @@ def _is_chrome_url(url: str) -> bool:
         return True
     filename = urlparse(lower).path.rsplit("/", 1)[-1]
     return any(tok in filename for tok in _CHROME_FILENAME_TOKENS)
+
+
+def _looks_like_image(url: str) -> bool:
+    if not url:
+        return False
+    path = urlparse(url.lower()).path
+    return path.endswith(_IMAGE_EXTENSIONS)
 
 
 def _same_site(host_a: str, host_b: str) -> bool:
@@ -93,6 +103,8 @@ def _collect_images(result_dict: dict[str, Any]) -> list[str]:
     urls: list[str] = []
     for u in candidates:
         if not u or u in urls:
+            continue
+        if not _looks_like_image(u):
             continue
         if _is_chrome_url(u):
             continue
