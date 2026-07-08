@@ -1,4 +1,9 @@
-"""Exa research tools (exa-py SDK) + Gemini function-declaration schemas."""
+"""Exa research tools (exa-py SDK) + Gemini function-declaration schemas.
+
+`exa.search()` is the "combined" call — one HTTP round-trip returns both the
+search results AND the page contents (text, highlights, images). The old
+`search_and_contents` was renamed to plain `search` in the newer SDK.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +11,8 @@ import os
 from typing import Any
 
 from exa_py import Exa
+
+IMAGE_LINKS_PER_RESULT = 5
 
 
 class ExaError(RuntimeError):
@@ -22,10 +29,12 @@ def _client() -> Exa:
 def _result_to_dict(r: Any) -> dict[str, Any]:
     """Trim an Exa Result to the fields useful for downstream LLM reasoning.
 
-    The SDK's Result dataclass has ~15 fields; sending the whole thing to
-    Gemini as JSON is wasteful and noisy for a voice-mode reply.
+    Includes the hero image plus up to N secondary images from extras. The
+    voice-frontend caller uses these to render a hotel gallery alongside the
+    spoken answer.
     """
     text = getattr(r, "text", None) or ""
+    extras = getattr(r, "extras", None) or {}
     return {
         "url": getattr(r, "url", None),
         "title": getattr(r, "title", None),
@@ -33,7 +42,21 @@ def _result_to_dict(r: Any) -> dict[str, Any]:
         "highlights": getattr(r, "highlights", None),
         "author": getattr(r, "author", None),
         "published_date": getattr(r, "published_date", None),
+        "image": getattr(r, "image", None),
+        "image_links": extras.get("image_links", []),
     }
+
+
+def _collect_images(result_dict: dict[str, Any]) -> list[str]:
+    """Flatten hero + gallery image URLs into a single ordered list, deduped."""
+    urls: list[str] = []
+    hero = result_dict.get("image")
+    if hero:
+        urls.append(hero)
+    for u in result_dict.get("image_links") or []:
+        if u and u not in urls:
+            urls.append(u)
+    return urls
 
 
 def exa_search(
@@ -44,7 +67,11 @@ def exa_search(
     exa = _client()
     kwargs: dict[str, Any] = {
         "num_results": num_results,
-        "contents": {"text": True, "highlights": True},
+        "contents": {
+            "text": True,
+            "highlights": True,
+            "extras": {"image_links": IMAGE_LINKS_PER_RESULT},
+        },
     }
     if category:
         kwargs["category"] = category
@@ -62,9 +89,10 @@ def exa_get_contents(
     exa = _client()
     kwargs: dict[str, Any] = {
         "text": {"max_characters": 4000},
-        "livecrawl": "always" if live else "preferred",
-        "livecrawl_timeout": 12000,
+        # Exa deprecated `livecrawl`; `max_age_hours` is the sole cache knob now.
+        # 0 = force fresh crawl, 24 = accept up to 24h-old cache.
         "max_age_hours": 0 if live else 24,
+        "extras": {"image_links": IMAGE_LINKS_PER_RESULT},
     }
     if subpages:
         kwargs["subpages"] = subpages
@@ -79,8 +107,9 @@ FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "exa_search",
         "description": (
-            "Semantic web search. Use to discover hotel/tour operator pages, reviews, "
-            "or topic content when you don't already have a URL."
+            "Semantic web search that also returns page text, highlights, and "
+            "image URLs for each hit in one call. Use to discover hotel/tour "
+            "operator pages when you don't already have a URL."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -105,10 +134,10 @@ FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "exa_get_contents",
         "description": (
-            "Fetch structured content from a known URL. Use for a specific hotel/tour "
-            "operator page you already know the address of. Set live=true for "
-            "price/availability questions, live=false for stable info like amenities "
-            "or descriptions."
+            "Fetch structured content (text, highlights, images) from a known "
+            "URL. Use for a specific hotel/tour operator page you already know "
+            "the address of. Set live=true for price/availability questions, "
+            "live=false for stable info like amenities or descriptions."
         ),
         "parameters": {
             "type": "OBJECT",

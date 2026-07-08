@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
 from dotenv import load_dotenv
 
 from agent import run_agent
 
 
+def _print_response(response: dict[str, Any]) -> None:
+    print(response["text"])
+    images = response.get("images") or []
+    if images:
+        print(f"\n[{len(images)} image(s) available for the voice frontend to render]")
+        for url in images:
+            print(f"  - {url}")
+
+
 def main() -> int:
     load_dotenv()
 
-    parser = argparse.ArgumentParser(description="Exa + Claude agent POC")
+    parser = argparse.ArgumentParser(description="Exa + Gemini agent POC")
     parser.add_argument(
         "prompt",
         nargs="?",
@@ -24,8 +34,8 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.prompt:
-        answer = run_agent(args.prompt, model=args.model, verbose=args.verbose)
-        print(answer)
+        response = run_agent(args.prompt, model=args.model, verbose=args.verbose)
+        _print_response(response)
         return 0
 
     print("Exa agent REPL — type 'exit' or Ctrl-D to quit.")
@@ -40,11 +50,12 @@ def main() -> int:
         if prompt.lower() in {"exit", "quit"}:
             return 0
         try:
-            answer = run_agent(prompt, model=args.model, verbose=args.verbose)
+            response = run_agent(prompt, model=args.model, verbose=args.verbose)
         except Exception as e:
             print(f"[error] {type(e).__name__}: {e}", file=sys.stderr)
             continue
-        print(f"\n{answer}")
+        print()
+        _print_response(response)
 
 
 if __name__ == "__main__":

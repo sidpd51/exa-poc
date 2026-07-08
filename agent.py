@@ -9,13 +9,13 @@ from typing import Any
 from google import genai
 from google.genai import types
 
-from exa_tools import FUNCTION_DECLARATIONS, TOOL_IMPL
+from exa_tools import FUNCTION_DECLARATIONS, TOOL_IMPL, _collect_images
 
 DEFAULT_MODEL = "gemini-2.5-flash"
 MAX_TURNS = 8
 # ~300 tokens ≈ ~200 spoken words. Hard cap so a voice frontend never has to
 # stream a wall of text.
-MAX_OUTPUT_TOKENS = 300
+MAX_OUTPUT_TOKENS = 1000
 
 SYSTEM_PROMPT = (
     "You are a tourism research agent whose replies are read aloud by a voice "
@@ -25,7 +25,7 @@ SYSTEM_PROMPT = (
     "Set live=true when the user asks about volatile info (price, availability, "
     "'today', 'right now'); otherwise leave live=false.\n\n"
     "Output rules (strict, because this is spoken):\n"
-    "1. Keep the final answer between 30 and 150 words. Never exceed 150.\n"
+    "1. Keep the final answer upto 400 words. Never exceed 150.\n"
     "2. Plain conversational prose only. No markdown, bullets, headers, code "
     "blocks, or emojis.\n"
     "3. Do not read URLs aloud. Refer to sources naturally, e.g. 'according to "
@@ -33,7 +33,10 @@ SYSTEM_PROMPT = (
     "4. Lead with the direct answer in the first sentence. No preambles like "
     "'Sure' or 'Here is what I found'.\n"
     "5. If information is missing or the tool failed, say so in one short "
-    "sentence and stop."
+    "sentence and stop.\n"
+    "6. Image URLs from the tool results are captured automatically and shown "
+    "to the user on-screen. NEVER read image URLs aloud. You may reference "
+    "the images naturally (e.g. 'the photos show a rooftop pool')."
 )
 
 
@@ -63,11 +66,28 @@ def _extract_text(parts: list[types.Part]) -> str:
     return "\n".join(chunks).strip()
 
 
+def _harvest_images(tool_result: dict[str, Any], sink: list[str]) -> None:
+    """Pull image URLs out of an Exa tool result into an ordered, deduped sink."""
+    for r in tool_result.get("results") or []:
+        for url in _collect_images(r):
+            if url and url not in sink:
+                sink.append(url)
+
+
 def run_agent(
     user_prompt: str,
     model: str = DEFAULT_MODEL,
     verbose: bool = False,
-) -> str:
+) -> dict[str, Any]:
+    """Run the agent loop.
+
+    Returns:
+        {"text": str, "images": list[str]}
+        - text: the spoken reply (voice-shaped per SYSTEM_PROMPT rules).
+        - images: ordered, deduped image URLs collected across all Exa
+          tool calls this run. Voice frontend renders these on-screen while
+          TTS plays `text`.
+    """
     client = _client()
 
     tools = [types.Tool(function_declarations=FUNCTION_DECLARATIONS)]
@@ -86,6 +106,10 @@ def run_agent(
     ]
 
     last_text = ""
+    images: list[str] = []
+
+    def _done(text: str) -> dict[str, Any]:
+        return {"text": text, "images": images}
 
     for turn in range(MAX_TURNS):
         response = client.models.generate_content(
@@ -96,7 +120,7 @@ def run_agent(
 
         if not response.candidates:
             feedback = getattr(response, "prompt_feedback", None)
-            return f"[agent halted: no candidates returned, prompt_feedback={feedback}]"
+            return _done(f"[agent halted: no candidates returned, prompt_feedback={feedback}]")
 
         candidate = response.candidates[0]
         finish_reason = getattr(candidate, "finish_reason", None)
@@ -105,8 +129,8 @@ def run_agent(
             if verbose:
                 print(f"[warn] empty content on turn {turn}, finish_reason={finish_reason}")
             if last_text:
-                return last_text
-            return f"[agent halted: empty response, finish_reason={finish_reason}]"
+                return _done(last_text)
+            return _done(f"[agent halted: empty response, finish_reason={finish_reason}]")
 
         parts = candidate.content.parts
         function_calls = [p.function_call for p in parts if p.function_call]
@@ -115,7 +139,7 @@ def run_agent(
             last_text = turn_text
 
         if not function_calls:
-            return turn_text or last_text or f"[agent halted: no text, finish_reason={finish_reason}]"
+            return _done(turn_text or last_text or f"[agent halted: no text, finish_reason={finish_reason}]")
 
         contents.append(candidate.content)
 
@@ -126,6 +150,7 @@ def run_agent(
             if verbose:
                 print(f"[tool] {name}({json.dumps(args)[:200]})")
             result = _run_tool(name, args)
+            _harvest_images(result, images)
             # Wrap in {"result": ...} so the top-level shape stays uniform
             # regardless of whether the tool returned a dict, list, or scalar.
             response_parts.append(
@@ -137,4 +162,4 @@ def run_agent(
 
         contents.append(types.Content(role="user", parts=response_parts))
 
-    return last_text or "[agent halted: max turns reached]"
+    return _done(last_text or "[agent halted: max turns reached]")

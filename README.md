@@ -20,11 +20,16 @@ answer the user. That's it. No magic.
 This POC has:
 
 - **1 LLM** — Google Gemini (`gemini-2.5-flash`), the "brain."
-- **2 tools** — thin wrappers around the Exa Python SDK:
+- **2 tools** — thin wrappers around the Exa Python SDK. Each call combines
+  search / fetch **and** page contents (text, highlights, images) in one
+  round-trip:
   - `exa_search` — semantic web search when we *don't* know the URL.
   - `exa_get_contents` — fetch a specific URL when we *do* know it.
 - **1 loop** — a Python `for` loop that keeps calling Gemini until it stops
   asking for more tool calls.
+- **Return shape** — `run_agent()` returns `{"text": str, "images": list[str]}`.
+  The text is the spoken reply; the images are collected across every Exa
+  call and shown on-screen by the voice frontend.
 
 ### What is Exa?
 
@@ -132,12 +137,17 @@ python main.py "What amenities does hoteldruk.com list?"
 python main.py -v "Room price at hoteldruk.com right now?"
 ```
 
-Sample verbose output (voice-shaped, ~40 words):
+Sample verbose output (voice-shaped, ~40 words + image list):
 
 ```
 [tool] exa_get_contents({"url": "https://www.hoteldruk.com", "live": true})
 Standard rooms at Hotel Druk in Thimphu are listing around forty-five hundred
 ngultrum per night today, according to the hotel's own booking page.
+
+[6 image(s) available for the voice frontend to render]
+  - https://drukhotels.com/thimphu/wp-content/.../hero.jpg
+  - https://drukhotels.com/thimphu/wp-content/.../lobby.jpg
+  ...
 ```
 
 **Interactive REPL** — chat continuously:
@@ -178,6 +188,15 @@ for turn in range(MAX_TURNS):
 
 Key ideas:
 
+- **Search + contents are one call.** `exa.search(query, contents={...})` is
+  Exa's combined endpoint — it does the semantic search AND returns page
+  text, highlights, and image URLs in a single HTTP round-trip. The older
+  `search_and_contents` name is deprecated; `search` is the new one.
+- **Images ride along with text.** Every Exa call passes
+  `extras={"image_links": 5}`. The result carries a hero `image` plus up to
+  five gallery URLs, which `agent.py` harvests into the response's
+  `images` list. The LLM sees them in the tool result but is told never to
+  read URLs aloud — the voice frontend renders them.
 - **We never write "if user says price, call exa_get_contents."** Gemini
   decides that from the tool descriptions we wrote in `exa_tools.py`. The
   descriptions are the instructions.
