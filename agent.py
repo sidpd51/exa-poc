@@ -150,7 +150,11 @@ def run_agent(
             if verbose:
                 print(f"[tool] {name}({json.dumps(args)[:200]})")
             result = _run_tool(name, args)
-            _harvest_images(result, images)
+            # Only harvest from get_contents: search hits are exploratory and
+            # often carry ad/blog thumbnails unrelated to the query. get_contents
+            # is a deliberate fetch on a URL the model already trusts.
+            if name == "exa_get_contents":
+                _harvest_images(result, images)
             # Wrap in {"result": ...} so the top-level shape stays uniform
             # regardless of whether the tool returned a dict, list, or scalar.
             response_parts.append(

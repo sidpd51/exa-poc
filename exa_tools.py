@@ -9,10 +9,37 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import urlparse
 
 from exa_py import Exa
 
 IMAGE_LINKS_PER_RESULT = 5
+
+# Path fragments that indicate site chrome (WP template/plugin assets).
+_CHROME_PATH_TOKENS = ("/themes/", "/plugins/", "/wp-includes/")
+# Filename tokens that indicate branding/UI, not content.
+_CHROME_FILENAME_TOKENS = ("logo", "favicon", "sprite", "avatar")
+
+
+def _is_chrome_url(url: str) -> bool:
+    if not url:
+        return True
+    lower = url.lower()
+    if any(tok in lower for tok in _CHROME_PATH_TOKENS):
+        return True
+    filename = urlparse(lower).path.rsplit("/", 1)[-1]
+    return any(tok in filename for tok in _CHROME_FILENAME_TOKENS)
+
+
+def _same_site(host_a: str, host_b: str) -> bool:
+    """Loose registered-domain match: same host, or one is a subdomain of the other.
+    Not eTLD-aware (treats co.uk naively), which is fine for POC hotel domains.
+    """
+    a = host_a.lower().removeprefix("www.")
+    b = host_b.lower().removeprefix("www.")
+    if not a or not b:
+        return False
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
 class ExaError(RuntimeError):
@@ -48,14 +75,31 @@ def _result_to_dict(r: Any) -> dict[str, Any]:
 
 
 def _collect_images(result_dict: dict[str, Any]) -> list[str]:
-    """Flatten hero + gallery image URLs into a single ordered list, deduped."""
-    urls: list[str] = []
+    """Flatten hero + gallery image URLs, deduped and filtered.
+
+    Drops (a) site chrome (logos, template assets) and (b) images whose host
+    doesn't share a registered domain with the result URL — Exa sometimes
+    surfaces images from other pages sharing the crawl, e.g. blog thumbnails
+    that have nothing to do with the queried hotel.
+    """
+    result_host = urlparse(result_dict.get("url") or "").hostname or ""
+
+    candidates: list[str] = []
     hero = result_dict.get("image")
     if hero:
-        urls.append(hero)
-    for u in result_dict.get("image_links") or []:
-        if u and u not in urls:
-            urls.append(u)
+        candidates.append(hero)
+    candidates.extend(result_dict.get("image_links") or [])
+
+    urls: list[str] = []
+    for u in candidates:
+        if not u or u in urls:
+            continue
+        if _is_chrome_url(u):
+            continue
+        img_host = urlparse(u).hostname or ""
+        if result_host and img_host and not _same_site(img_host, result_host):
+            continue
+        urls.append(u)
     return urls
 
 
